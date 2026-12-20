@@ -90,9 +90,14 @@ function IncidentDetailPage() {
       if (markResolved) {
         const now = new Date();
         const start = new Date(incident.startedAt);
+        if (Number.isNaN(start.getTime())) {
+          setPostmortemError('Cannot resolve incident because its start time is invalid.');
+          return;
+        }
+        const existingResolved = incident.resolvedAt ? new Date(incident.resolvedAt) : null;
         const resolvedDate =
-          incident.resolvedAt && new Date(incident.resolvedAt) > start
-            ? new Date(incident.resolvedAt)
+          existingResolved && !Number.isNaN(existingResolved.getTime()) && existingResolved > start
+            ? existingResolved
             : now > start
               ? now
               : new Date(start.getTime() + 60000);
@@ -275,6 +280,7 @@ function IncidentDetailPage() {
                     setPostmortemError('');
                     setRootCause(e.target.value);
                   }}
+                  maxLength={4000}
                 />
               </div>
 
@@ -288,6 +294,7 @@ function IncidentDetailPage() {
                   placeholder="What safeguards, alerts, or runbook improvements are needed?"
                   value={lessonsLearned}
                   onChange={(e) => setLessonsLearned(e.target.value)}
+                  maxLength={4000}
                 />
               </div>
 

@@ -32,6 +32,10 @@ function validateBusinessRules({ status, startedAt, resolvedAt, rootCause }) {
     errors.push('Resolved time must be after start time');
   }
 
+  if (status === 'Investigating' && resolvedAt) {
+    errors.push('Resolved time must be empty while status is Investigating');
+  }
+
   if (status === 'Resolved') {
     if (!rootCause || !String(rootCause).trim()) {
       errors.push('Root cause is required before marking an incident as Resolved');

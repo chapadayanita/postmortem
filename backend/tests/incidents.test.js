@@ -116,6 +116,20 @@ describe('PostMortem API', () => {
     expect(updateRes.body.error).toMatch(/root cause/i);
   });
 
+  test('rejects setting resolvedAt while status is Investigating', async () => {
+    const res = await request(app).post('/api/incidents').send({
+      title: 'Ongoing queue latency',
+      service: 'worker-pool',
+      severity: 'SEV2',
+      status: 'Investigating',
+      startedAt: '2026-12-18T10:00:00.000Z',
+      resolvedAt: '2026-12-18T10:30:00.000Z',
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toMatch(/empty while status is Investigating/i);
+  });
+
   test('GET /api/incidents filters by severity, status, service, and search safely', async () => {
     await Incident.insertMany([
       {

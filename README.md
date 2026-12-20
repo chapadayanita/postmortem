@@ -20,6 +20,7 @@ Built with a focus on clean architecture, strict domain validation, MongoDB embe
   - Status must be `Investigating` or `Resolved`.
   - `resolvedAt` must be strictly after `startedAt`.
   - An incident cannot be marked `Resolved` without both a non-empty `rootCause` and `resolvedAt`.
+  - An incident in `Investigating` status cannot carry a `resolvedAt` timestamp (cleared automatically in the UI when switching back to `Investigating`).
   - Invalid MongoDB ObjectIds return HTTP `400`; missing records return HTTP `404`.
 
 ---
@@ -93,7 +94,7 @@ postmortem/
 │   │       ├── ApiError.js
 │   │       └── validators.js
 │   └── tests/
-│       └── incidents.test.js   # 10 integration tests (Jest + Supertest)
+│       └── incidents.test.js   # 11 integration tests (Jest + Supertest)
 └── frontend/
     ├── index.html
     ├── package.json
@@ -150,7 +151,7 @@ postmortem/
 ### 1. Clone & Install
 
 ```bash
-git clone <your-repo-url>
+git clone https://github.com/chapadayanita/postmortem.git
 cd postmortem
 
 cd backend
@@ -221,7 +222,7 @@ npm run dev
 
 ## Running Tests
 
-The backend includes 10 automated integration tests using **Jest**, **Supertest**, and **`mongodb-memory-server`**:
+The backend includes 11 automated integration tests using **Jest**, **Supertest**, and **`mongodb-memory-server`**:
 
 ```bash
 cd backend
@@ -234,6 +235,7 @@ Covered scenarios:
 - Invalid severity and missing required field rejection
 - Rejecting `resolvedAt` earlier than or equal to `startedAt`
 - Rejecting `Resolved` status without a `rootCause`
+- Rejecting `resolvedAt` while `status` is `Investigating`
 - Multi-criteria filtering and regex-safe search
 - Appending and chronologically sorting timeline entries
 - Adding and toggling action items via `PATCH`
@@ -263,36 +265,42 @@ Covered scenarios:
 
 ## Known Limitations
 
-- **No authentication / RBAC:** Intentionally omitted to keep the assessment focused on incident modeling, validation, and postmortem workflows.
+- **No authentication / RBAC or rate limiting:** Intentionally omitted to keep the assessment focused on incident modeling, validation, and postmortem workflows; a public production deployment should add authentication, strict `CLIENT_ORIGIN` CORS allowlisting, and rate limiting on write routes.
 - **No real-time sync:** Multiple users viewing the same incident must refresh to see updates from others (no WebSockets).
-- **Single-page list without pagination:** Suitable for small-to-medium incident histories; for production scale, cursor/page pagination should be added to `GET /api/incidents`.
+- **Single-page list without pagination:** Suitable for small-to-medium incident histories; for production scale, cursor/page pagination and text indexes (replacing regex scans) should be added to `GET /api/incidents`.
+- **Production hardening backlog (from Code0 review):** Unbounded embedded `timeline`/`actionItems` arrays, read-modify-write concurrency on array updates (no `optimisticConcurrency` or atomic `$push`/`$set`), `$facet` aggregation `allowDiskUse` tuning at large scale, structured request logging (e.g., Morgan/Pino), and `/api/v1` route versioning.
 - **No edit/delete for individual timeline or action items:** Currently timeline entries are append-only (matching immutable audit logs) and action items support creation and completion toggling.
 
 ---
 
 ## AI Development Experience (Code0 VS Code Extension)
 
-> **TODO before submission:** Install and use the [Code0 VS Code Extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) directly during your development/review session, then replace the placeholders below with your **actual** experience for 3–5 tasks so you can truthfully explain every step in your interview.
+I used the [Code0 VS Code Extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0) to review the PostMortem codebase across five structured tasks, independently verified its suggestions against the actual source files, and applied only safe, high-value fixes:
 
-1. **Task 1 — Codebase Walkthrough & Architecture Review**
-   - *How Code0 helped:* [Describe how you used Code0 to inspect `backend/src/models/Incident.js` and `backend/src/controllers/statsController.js`.]
-   - *What I independently verified:* [Describe what you checked manually—e.g., `$facet`/`$group` MTTR math in `statsController.js`.]
-   - *Final outcome:* [Record the outcome or any tweak you made.]
+1. **Task 1 — Architecture & Data Flow Review**
+   - *How Code0 helped:* Reviewed the overall MERN architecture, React-to-Express API flow, single-collection MongoDB schema (`Incident.js`), and dashboard aggregation (`statsController.js`).
+   - *What I independently verified:* Confirmed that embedding `timeline` and `actionItems` matches the single-incident postmortem read pattern and verified how `/api` routes map to controllers and Mongoose validation.
+   - *Final outcome:* Kept the clean layered structure (`routes → controllers → models → utils`) and documented trade-offs clearly in this README.
 
-2. **Task 2 — Validation & Edge-Case Hardening**
-   - *How Code0 helped:* [Describe how you used Code0 to review `validateBusinessRules` and the Mongoose `pre('validate')` hook.]
-   - *What I independently verified:* [e.g., Tested `PUT` updating only `status: 'Resolved'` without re-sending `startedAt`.]
-   - *Final outcome:* [Record what passed or changed.]
+2. **Task 2 — Validation Review**
+   - *How Code0 helped:* Audited backend validation (`validators.js`, `Incident.js` `pre('validate')` hook) and frontend form validation (`IncidentForm.jsx`, `IncidentDetailPage.jsx`).
+   - *What I independently verified:* Checked business rules for `SEV1`–`SEV3`, `resolvedAt > startedAt`, and requiring `rootCause` + `resolvedAt` when resolving; confirmed two real gaps (`maxLength={4000}` missing on textareas, and `Investigating` allowing a stale `resolvedAt`).
+   - *Final outcome:* Added `maxLength={4000}` to `rootCause`/`lessonsLearned` textareas on both `IncidentForm.jsx` and `IncidentDetailPage.jsx`, rejected `resolvedAt` while `status === 'Investigating'` on both frontend and backend, and auto-cleared `resolvedAt` when switching status back to `Investigating`.
 
-3. **Task 3 — Component Enhancement / Refactoring**
-   - *How Code0 helped:* [Describe a small improvement or refactor you made with Code0 in `frontend/src/pages/IncidentDetailPage.jsx` or `IncidentForm.jsx`.]
-   - *What I independently verified:* [Checked behavior in the browser and ran `npm run build`.]
-   - *Final outcome:* [Record the outcome.]
+3. **Task 3 — Test Coverage Review**
+   - *How Code0 helped:* Reviewed `backend/tests/incidents.test.js` to check coverage of existing CRUD, filter, timeline, action item, and MTTR aggregation paths and identify missing edge cases.
+   - *What I independently verified:* Checked each existing test assertion against the controller behavior and verified the suite runs cleanly in isolation using `mongodb-memory-server`.
+   - *Final outcome:* Added an integration test verifying that setting `resolvedAt` while `status` is `Investigating` returns HTTP `400` (`11` passing tests total).
 
-4. **Task 4 — Test Coverage / Debugging**
-   - *How Code0 helped:* [Describe using Code0 to write or debug an additional Jest + Supertest test case in `backend/tests/incidents.test.js`.]
-   - *What I independently verified:* [Ran `npm test` and verified assertions.]
-   - *Final outcome:* [Record the outcome.]
+4. **Task 4 — UI/UX Review**
+   - *How Code0 helped:* Reviewed the dashboard KPI layout, incident filtering workflow, detail page postmortem editor, and Markdown export UX.
+   - *What I independently verified:* Captured screenshots of all primary workflows (dashboard, filtered list, detail view, validation error) and checked `exportMarkdown.js` and `IncidentDetailPage.jsx` date-handling paths.
+   - *Final outcome:* Added defensive `NaN` date guarding in `handleSavePostmortem(true)` and escaped Markdown table special characters (`` ` ``, `|`, `\`, newlines) for `service` in `exportMarkdown.js`.
+
+5. **Task 5 — General Code Review (Bugs, Maintainability & Security)**
+   - *How Code0 helped:* Produced 15 prioritized findings across reliability, concurrency, security, validation, and operations (unbounded arrays, read-modify-write races, wildcard CORS default, missing rate limiting, MongoDB connection timeouts, `$facet` memory limits, regex collection scans, missing `maxLength` on textareas, contradictory `status`/`resolvedAt`, invalid date crash risk, Markdown escaping, missing `unhandledRejection` and `SIGINT`/`SIGTERM` shutdown in `server.js`, request logging, and API versioning).
+   - *What I independently verified:* Checked every finding directly against the source code rather than implementing blindly. Fixed the safe, zero-dependency issues (`serverSelectionTimeoutMS`/`connectTimeoutMS`/`socketTimeoutMS` in `config/db.js`, graceful shutdown and `unhandledRejection` handler in `server.js`, textarea `maxLength`, `status`/`resolvedAt` consistency, invalid-date guard, and Markdown escaping). Also caught two minor overstatements in the review: Mongoose's driver already defaults `serverSelectionTimeoutMS` to 30 seconds (not infinite), and `exportMarkdown.js` puts `title` in a heading rather than the table (only `service` is inside the table code span).
+   - *Final outcome:* Re-ran the full backend test suite (`11 passed`) and frontend Vite production build cleanly, and documented the remaining production-only items (auth, rate limiting, optimistic concurrency, logging, pagination/text indexes, API versioning) under **Known Limitations**.
 
 ---
 

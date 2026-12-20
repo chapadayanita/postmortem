@@ -1,5 +1,13 @@
 import { formatDateTime, formatDurationMinutes, getIncidentDurationMinutes } from './formatters';
 
+function escapeTableCode(value) {
+  return String(value ?? '')
+    .replace(/\\/g, '\\\\')
+    .replace(/`/g, '\\`')
+    .replace(/\|/g, '\\|')
+    .replace(/\r?\n/g, ' ');
+}
+
 export function buildPostmortemMarkdown(incident) {
   const duration = getIncidentDurationMinutes(incident.startedAt, incident.resolvedAt);
 
@@ -21,7 +29,7 @@ export function buildPostmortemMarkdown(incident) {
 
 | Field | Value |
 | --- | --- |
-| **Service** | \`${incident.service}\` |
+| **Service** | \`${escapeTableCode(incident.service)}\` |
 | **Severity** | ${incident.severity} |
 | **Status** | ${incident.status} |
 | **Started At** | ${formatDateTime(incident.startedAt)} |

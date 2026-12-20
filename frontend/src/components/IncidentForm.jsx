@@ -21,6 +21,9 @@ function IncidentForm({ initialValues, submitLabel, onSubmit, onCancel, submitti
       if (field === 'status' && value === 'Resolved' && !prev.resolvedAt) {
         next.resolvedAt = toLocalDateTimeInput(new Date());
       }
+      if (field === 'status' && value === 'Investigating') {
+        next.resolvedAt = '';
+      }
       return next;
     });
   }
@@ -47,6 +50,11 @@ function IncidentForm({ initialValues, submitLabel, onSubmit, onCancel, submitti
 
     if (resolvedDate && resolvedDate.getTime() <= startDate.getTime()) {
       setError('Resolved time must be after start time.');
+      return;
+    }
+
+    if (form.status === 'Investigating' && resolvedDate) {
+      setError('Resolved time must be empty while status is Investigating.');
       return;
     }
 
@@ -183,6 +191,7 @@ function IncidentForm({ initialValues, submitLabel, onSubmit, onCancel, submitti
             placeholder="Describe what triggered the incident and why it happened..."
             value={form.rootCause}
             onChange={(e) => handleChange('rootCause', e.target.value)}
+            maxLength={4000}
           />
           {form.status === 'Resolved' && (
             <span className="form-hint">Required before marking an incident as Resolved.</span>
@@ -199,6 +208,7 @@ function IncidentForm({ initialValues, submitLabel, onSubmit, onCancel, submitti
             placeholder="What went well, what didn't, and how will we prevent recurrence?"
             value={form.lessonsLearned}
             onChange={(e) => handleChange('lessonsLearned', e.target.value)}
+            maxLength={4000}
           />
         </div>
       </div>

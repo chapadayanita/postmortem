@@ -115,6 +115,10 @@ incidentSchema.pre('validate', function validateIncident(next) {
     this.invalidate('resolvedAt', 'Resolved time must be after start time');
   }
 
+  if (this.status === 'Investigating' && this.resolvedAt) {
+    this.invalidate('resolvedAt', 'Resolved time must be empty while status is Investigating');
+  }
+
   if (this.status === 'Resolved') {
     if (!this.rootCause || !this.rootCause.trim()) {
       this.invalidate('rootCause', 'Root cause is required before marking an incident as Resolved');
